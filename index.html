@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulasi WebAR - Gaya Listrik</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #000; /* Latar belakang hitam untuk mode AR */
+        }
+        #info-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            z-index: 100;
+            padding: 1rem;
+            color: #f1f5f9;
+            text-align: center;
+            background-color: rgba(0,0,0,0.3);
+        }
+        #controls-container {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background-color: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(10px);
+            border-top: 1px solid #e2e8f0;
+            padding: 1rem 1.5rem 1.5rem 1.5rem;
+            box-sizing: border-box;
+            z-index: 100;
+        }
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+        .slider-label {
+            font-weight: 500;
+            width: 80px;
+            font-size: 0.9rem;
+            color: #334155;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 8px;
+            background: #cbd5e1;
+            border-radius: 5px;
+            outline: none;
+            opacity: 0.7;
+            transition: opacity .2s;
+        }
+        input[type="range"]:hover {
+            opacity: 1;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            background: #3b82f6;
+            cursor: pointer;
+            border-radius: 50%;
+            border: 2px solid white;
+            box-shadow: 0 0 5px rgba(0,0,0,0.2);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            background: #3b82f6;
+            cursor: pointer;
+            border-radius: 50%;
+            border: 2px solid white;
+            box-shadow: 0 0 5px rgba(0,0,0,0.2);
+        }
+        .charge-value {
+            font-weight: 700;
+            min-width: 70px;
+            text-align: right;
+            color: #3b82f6;
+        }
+        canvas {
+            display: block;
+        }
+        .label {
+            position: absolute;
+            background-color: rgba(0, 0, 0, 0.6);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 5px;
+            font-size: 14px;
+            pointer-events: none;
+            transform: translateX(-50%) translateY(-50%);
+            white-space: nowrap;
+            z-index: 99;
+        }
+        #force-label {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: #1e293b;
+            background: rgba(255, 255, 255, 0.7);
+            padding: 8px 16px;
+        }
+        #ar-button {
+            position: absolute;
+            bottom: 150px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 12px 24px;
+            border: 1px solid #fff;
+            border-radius: 4px;
+            background: rgba(0, 0, 0, 0.4);
+            color: #fff;
+            font: 700 16px 'Inter';
+            cursor: pointer;
+            z-index: 101;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="info-container">
+        <h1 class="text-2xl font-bold">Simulasi Gaya Coulomb</h1>
+        <p class="text-sm">Tekan "Start AR" untuk memulai. Geser muatan untuk mengubah jarak, gunakan slider untuk mengubah muatan.</p>
+    </div>
+
+    <!-- Label-label yang akan diposisikan di atas canvas -->
+    <div id="q1-label" class="label"></div>
+    <div id="q2-label" class="label"></div>
+    <div id="distance-label" class="label"></div>
+    <div id="force-label" class="label">F = 0.0 N</div>
+
+    <!-- Kontainer untuk slider dan tombol kontrol -->
+    <div id="controls-container" class="shadow-lg rounded-t-2xl">
+        <div class="slider-container">
+            <span class="slider-label" style="color: #ef4444;">Muatan q₁</span>
+            <input type="range" id="q1-slider" min="-10" max="10" value="5" step="0.5">
+            <span id="q1-value" class="charge-value">5.0 μC</span>
+        </div>
+        <div class="slider-container">
+            <span class="slider-label" style="color: #3b82f6;">Muatan q₂</span>
+            <input type="range" id="q2-slider" min="-10" max="10" value="-5" step="0.5">
+            <span id="q2-value" class="charge-value">-5.0 μC</span>
+        </div>
+        <button id="reset-button" class="w-full bg-slate-600 hover:bg-slate-700 text-white font-bold py-2 px-4 rounded-lg transition-colors mt-2">
+            Reset Simulasi
+        </button>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    
+    <script type="module">
+        import * as THREE from 'three';
+        import { ARButton } from 'three/addons/webxr/ARButton.js';
+
+        let scene, camera, renderer;
+        let charge1, charge2;
+        let forceArrow1, forceArrow2;
+        let simulationGroup;
+        let controller;
+
+        const k = 9e9;
+        const chargeScaleFactor = 1e-6;
+        const distanceScaleFactor = 0.01;
+        const forceDisplayScale = 0.01;
+        const initialDistance = 0.2; // Jarak awal dalam meter untuk AR
+
+        const q1Slider = document.getElementById('q1-slider');
+        const q2Slider = document.getElementById('q2-slider');
+        const q1ValueLabel = document.getElementById('q1-value');
+        const q2ValueLabel = document.getElementById('q2-value');
+        const resetButton = document.getElementById('reset-button');
+        
+        const labelQ1 = document.getElementById('q1-label');
+        const labelQ2 = document.getElementById('q2-label');
+        const labelDist = document.getElementById('distance-label');
+        const labelForce = document.getElementById('force-label');
+
+        let isDragging = false;
+        const raycaster = new THREE.Raycaster();
+        let dragObject = null;
+        const dragPlane = new THREE.Plane();
+        
+        init();
+
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.xr.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            const arButton = ARButton.createButton(renderer, { requiredFeatures: ['local-floor'] });
+            arButton.style.bottom = '160px';
+            arButton.addEventListener('click', () => {
+                document.getElementById('info-container').style.display = 'none';
+            });
+            document.body.appendChild(arButton);
+            
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1.0);
+            directionalLight.position.set(5, 10, 7.5);
+            scene.add(directionalLight);
+
+            simulationGroup = new THREE.Group();
+            simulationGroup.position.set(0, 1.2, -1.5); // Posisi awal di depan pengguna
+            scene.add(simulationGroup);
+
+            const sphereGeometry = new THREE.SphereGeometry(0.025, 32, 32);
+            const material1 = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+            const material2 = new THREE.MeshStandardMaterial({ color: 0x3b82f6 });
+            
+            charge1 = new THREE.Mesh(sphereGeometry, material1);
+            charge2 = new THREE.Mesh(sphereGeometry, material2);
+
+            charge1.position.x = -initialDistance / 2;
+            charge2.position.x = initialDistance / 2;
+
+            simulationGroup.add(charge1);
+            simulationGroup.add(charge2);
+            
+            forceArrow1 = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), charge1.position, 0.1, 0xffff00);
+            forceArrow2 = new THREE.ArrowHelper(new THREE.Vector3(-1, 0, 0), charge2.position, 0.1, 0xffff00);
+            simulationGroup.add(forceArrow1);
+            simulationGroup.add(forceArrow2);
+            
+            controller = renderer.xr.getController(0);
+            controller.addEventListener('selectstart', onSelectStart);
+            controller.addEventListener('selectend', onSelectEnd);
+            scene.add(controller);
+
+            window.addEventListener('resize', onWindowResize, false);
+            q1Slider.addEventListener('input', updateSystem);
+            q2Slider.addEventListener('input', updateSystem);
+            resetButton.addEventListener('click', resetSimulation);
+            
+            renderer.setAnimationLoop(animate);
+        }
+        
+        function updateSystem() {
+            const q1 = parseFloat(q1Slider.value);
+            const q2 = parseFloat(q2Slider.value);
+            
+            q1ValueLabel.textContent = `${q1.toFixed(1)} μC`;
+            q2ValueLabel.textContent = `${q2.toFixed(1)} μC`;
+            
+            const minScale = 0.8;
+            const maxScale = 1.5;
+            charge1.scale.setScalar(minScale + (Math.abs(q1) / 10) * (maxScale - minScale));
+            charge2.scale.setScalar(minScale + (Math.abs(q2) / 10) * (maxScale - minScale));
+
+            const rVec = new THREE.Vector3().subVectors(charge2.position, charge1.position);
+            const rMeters = rVec.length();
+            
+            if (rMeters === 0) return;
+            
+            const q1Coulombs = q1 * chargeScaleFactor;
+            const q2Coulombs = q2 * chargeScaleFactor;
+            
+            const forceMagnitude = k * Math.abs(q1Coulombs * q2Coulombs) / (rMeters * rMeters);
+            
+            const direction = rVec.normalize();
+            const isRepulsive = q1 * q2 > 0;
+            
+            if (isRepulsive) {
+                forceArrow1.setDirection(direction.clone().negate());
+                forceArrow2.setDirection(direction.clone());
+            } else {
+                forceArrow1.setDirection(direction.clone());
+                forceArrow2.setDirection(direction.clone().negate());
+            }
+
+            forceArrow1.position.copy(charge1.position);
+            forceArrow2.position.copy(charge2.position);
+            
+            const arrowLength = Math.min(forceMagnitude * forceDisplayScale, rMeters - 0.05);
+            forceArrow1.setLength(arrowLength);
+            forceArrow2.setLength(arrowLength);
+            
+            labelForce.textContent = `F = ${forceMagnitude.toFixed(2)} N`;
+        }
+
+        function updateLabels() {
+            const tempV = new THREE.Vector3();
+            
+            // Proyeksikan posisi 3D ke 2D
+            function projectToScreen(object, labelElement, yOffset = -40) {
+                 object.getWorldPosition(tempV);
+                 tempV.project(camera);
+                 const x = (tempV.x * .5 + .5) * renderer.domElement.clientWidth;
+                 const y = (tempV.y * -.5 + .5) * renderer.domElement.clientHeight;
+                 labelElement.style.transform = `translate(-50%, -50%) translate(${x}px, ${y + yOffset}px)`;
+            }
+            
+            projectToScreen(charge1, labelQ1);
+            labelQ1.textContent = `q₁ = ${parseFloat(q1Slider.value).toFixed(1)} μC`;
+
+            projectToScreen(charge2, labelQ2);
+            labelQ2.textContent = `q₂ = ${parseFloat(q2Slider.value).toFixed(1)} μC`;
+
+            const midPointWorld = new THREE.Vector3().addVectors(charge1.getWorldPosition(new THREE.Vector3()), charge2.getWorldPosition(new THREE.Vector3())).multiplyScalar(0.5);
+            const midPointProjected = midPointWorld.clone().project(camera);
+            const xMid = (midPointProjected.x * .5 + .5) * renderer.domElement.clientWidth;
+            const yMid = (midPointProjected.y * -.5 + .5) * renderer.domElement.clientHeight;
+            labelDist.style.transform = `translate(-50%, -50%) translate(${xMid}px, ${yMid}px)`;
+            const distance = charge1.position.distanceTo(charge2.position);
+            labelDist.textContent = `r = ${(distance * 100).toFixed(1)} cm`;
+            
+            labelForce.style.top = '20px';
+            labelForce.style.left = '50%';
+            labelForce.style.transform = 'translateX(-50%)';
+        }
+
+        function animate() {
+            if (isDragging) {
+                const intersectPoint = new THREE.Vector3();
+                const controllerMatrix = controller.matrixWorld;
+                const controllerPosition = new THREE.Vector3().setFromMatrixPosition(controllerMatrix);
+                const controllerDirection = new THREE.Vector3(0,0,-1).applyMatrix4(new THREE.Matrix4().extractRotation(controllerMatrix));
+                
+                raycaster.set(controllerPosition, controllerDirection);
+                raycaster.ray.intersectPlane(dragPlane, intersectPoint);
+                
+                const localIntersectPoint = simulationGroup.worldToLocal(intersectPoint);
+                if (localIntersectPoint.x > charge1.position.x + 0.05) {
+                    dragObject.position.x = localIntersectPoint.x;
+                }
+            }
+
+            updateSystem();
+            updateLabels();
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function resetSimulation() {
+            q1Slider.value = 5;
+            q2Slider.value = -5;
+            charge1.position.x = -initialDistance / 2;
+            charge2.position.x = initialDistance / 2;
+            updateSystem();
+        }
+
+        function onSelectStart() {
+            const controllerMatrix = controller.matrixWorld;
+            const controllerPosition = new THREE.Vector3().setFromMatrixPosition(controllerMatrix);
+            const controllerDirection = new THREE.Vector3(0,0,-1).applyMatrix4(new THREE.Matrix4().extractRotation(controllerMatrix));
+            raycaster.set(controllerPosition, controllerDirection);
+
+            const intersects = raycaster.intersectObject(charge2);
+            if (intersects.length > 0) {
+                 isDragging = true;
+                 dragObject = charge2;
+                 const dragObjectPosition = dragObject.getWorldPosition(new THREE.Vector3());
+                 const cameraPosition = camera.getWorldPosition(new THREE.Vector3());
+                 const normal = cameraPosition.sub(dragObjectPosition).normalize();
+                 dragPlane.setFromNormalAndCoplanarPoint(normal, dragObjectPosition);
+            }
+        }
+
+        function onSelectEnd() {
+            isDragging = false;
+            dragObject = null;
+        }
+    </script>
+</body>
+</html>
+
